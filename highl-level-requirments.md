@@ -1,0 +1,14 @@
+# Cross-Plattform Markdown-Editor
+- Plattform-Verfügbarkeit: Entwicklung einer Anwendung für Android, Windows und Linux auf Basis von Python und Kivy.
+- Deployment: Paketierung mittels Buildozer (für Android) und PyInstaller (für Desktop-Betriebssysteme).
+- Dateimanagement: Implementierung eines direkten Lese- und Schreibzugriffs auf das lokale Dateisystem zur effizienten Bearbeitung auch großer Textdateien. Bezüglich Kivi müssen geeignete widgets oder Techniken wie partielles Laden zum Einsatz kommen.
+- Formatierung: Volle Unterstützung von Markdown zur Strukturierung und Formatierung von Inhalten.
+- Benutzeroberfläche (UI):
+    - Konfigurierbare Anzeige von Zeilennummern.
+    - Zentrale Anpassung von Schriftart und Schriftgröße für das gesamte Dokument.
+    - Optimierte Unterstützung für virtuelle Android-Tastaturen sowie physische Peripheriegeräte (PC-Tastaturen).
+    - Die UI soll für Schwarz Weis Darstellungen (E-Paper) optimiert werden
+- Rechtschreibprüfung:
+    - Integration einer multilingualen Korrekturhilfe (Fokus auf Deutsch und Englisch, erweiterbar um zusätzliche Sprachpakete).
+    -  Visuelle Hervorhebung von Fehlern im Text.
+    - Interaktive Korrekturvorschläge via Popup-Menü bei Auswahl des fehlerhaften Begriffs.

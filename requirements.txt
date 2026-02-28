@@ -1,0 +1,21 @@
+# Core suggested dependencies for the prototype and the Realisierungskonzept
+# GUI / runtime
+kivy>=2.1.0
+# Optional material components
+# kivymd>=1.1.1
+
+# Markdown rendering
+mistune>=2.0.0
+
+# Syntax highlighting
+pygments>=2.10
+
+# Spellchecking (optional; system packages may be required)
+pyenchant>=3.2
+
+# Testing / dev
+pytest>=7.0
+
+# Packaging tools referenced in the concept (not python deps per se)
+# buildozer
+# pyinstaller
