@@ -238,13 +238,33 @@ class KivyEditorRoot(BoxLayout):
         self.editor = editor
         self.settings = settings
 
+        
         # toolbar
         toolbar = BoxLayout(size_hint_y=None, height=40)
         toolbar.add_widget(Button(text="Open", on_release=self.open_dialog))
         toolbar.add_widget(Button(text="Save", on_release=self.save))
-        toolbar.add_widget(Button(text="Save As", on_release=self.save_as))
-        toolbar.add_widget(Button(text="Settings", on_release=self.open_settings))
-        toolbar.add_widget(Button(text="Quit", on_release=self.quit))
+        # Overflow menu (three vertical dots) for Settings (Android-style)
+        from kivy.uix.dropdown import DropDown
+        overflow_dropdown = DropDown(auto_width=False, width=150)
+        # settings item inside dropdown
+        sd = Button(text="Settings", size_hint_y=None, height=40, width=120)
+        sd.bind(on_release=lambda inst: (overflow_dropdown.dismiss(), self.open_settings()))
+        ssa = Button(text="Save As", size_hint_y=None, height=40, width=120)
+        ssa.bind(on_release=lambda inst: (overflow_dropdown.dismiss(), self.save_as()))
+        sq = Button(text="Quit", size_hint_y=None, height=40, width=120)
+        sq.bind(on_release=lambda inst: (overflow_dropdown.dismiss(), self.quit()))
+        
+        
+        overflow_dropdown.add_widget(sd)
+        overflow_dropdown.add_widget(ssa)
+        overflow_dropdown.add_widget(sq)
+        
+        
+        
+        overflow_btn = Button(text="⋮", size_hint_x=None, width=40)
+        overflow_btn.bind(on_release=lambda inst: overflow_dropdown.open(overflow_btn))
+        toolbar.add_widget(overflow_btn)
+
         self.add_widget(toolbar)
 
         # text area (don't force a specific font file to avoid missing-ttf errors)
