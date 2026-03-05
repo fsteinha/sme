@@ -56,11 +56,30 @@ def main():
             # print a short preview of the start
             start = ed.read_range(0, min(1024, ed.filesize)).replace("\n", "\\n")
             print("start=", start)
+            
+            # Prepare optional features for the GUI
+            md_renderer = None
+            spell_checker = None
+            
+            if preview:
+                try:
+                    from src.markdown_renderer import render_markdown
+                    md_renderer = render_markdown
+                except Exception as e:
+                    print(f"Preview init failed: {e}")
+
+            if spellcheck:
+                try:
+                    from src.spellcheck import SpellChecker
+                    spell_checker = SpellChecker(lang=spell_lang)
+                except Exception as e:
+                    print(f"Spellcheck init failed: {e}")
+
             # Try to open a Kivy-based GUI editor. No terminal fallback; exit on failure.
             try:
                 from src.kivy_app import KivyEditorApp
 
-                app = KivyEditorApp(ed, _settings)
+                app = KivyEditorApp(ed, _settings, markdown_renderer=md_renderer, spell_checker=spell_checker)
                 app.run()
             except Exception as e:
                 print("Kivy GUI unavailable or failed to start. This application requires Kivy.", file=sys.stderr)
@@ -68,34 +87,7 @@ def main():
                 sys.exit(1)
         except Exception as e:
             print(f"Could not load {args.file}: {e}")
-        else:
-            # optional features
-            if preview:
-                try:
-                    from src.markdown_renderer import render_markdown
 
-                    full = ed.read_range(0, ed.filesize)
-                    html = render_markdown(full)
-                    print("\n=== Markdown preview (HTML) ===\n")
-                    print(html[:400])
-                except Exception as e:
-                    print(f"Preview failed: {e}")
-
-            if spellcheck:
-                try:
-                    from src.spellcheck import SpellChecker
-
-                    sc = SpellChecker(lang=spell_lang)
-                    text = ed.read_range(0, min(ed.filesize, 64 * 1024))
-                    words = [w.strip(".,;:()[]\"'`)}") for w in text.split()][:200]
-                    print("\n=== Spellcheck suggestions (first 200 words) ===\n")
-                    for w in words:
-                        ok = sc.check_word(w)
-                        if not ok:
-                            sugg = sc.suggestions(w)[:5]
-                            print(f"{w!r} -> {sugg}")
-                except Exception as e:
-                    print(f"Spellcheck failed: {e}")
 
     print("tablet_editor placeholder — use the `Editor` class in src/editor.py")
 

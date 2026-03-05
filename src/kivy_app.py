@@ -66,6 +66,47 @@ class FileChooserPopup(Popup):
         layout.add_widget(btns)
         self.content = layout
 
+    def _do_open(self, *_):
+        selection = self.fc.selection
+        if selection:
+            self.on_select(selection[0])
+            self.dismiss()
+
+    def _on_submit(self, instance, selection, touch=None):
+        # FileChooserListView on_submit handler: selection is a list
+        if not selection:
+            return
+        import os
+
+        path = selection[0]
+        if os.path.isdir(path):
+            # navigate into directory
+            try:
+                self.fc.path = path
+            except Exception:
+                pass
+            return
+
+        # it's a file -> accept and close
+        self.on_select(path)
+        self.dismiss()
+
+    def _do_save(self, *_):
+        # Determine target path: filename input preferred, then selection
+        target = None
+        if self.filename_input and self.filename_input.text.strip():
+            import os
+
+            target = os.path.join(self.fc.path, self.filename_input.text.strip())
+        else:
+            sel = self.fc.selection
+            if sel:
+                target = sel[0]
+
+        if target:
+            self.on_select(target)
+            self.dismiss()
+
 
 class FontChooserPopup(Popup):
     """Popup that lists system fonts (uses `fc-list` on Linux) and returns a choice."""
@@ -190,59 +231,26 @@ class SettingsPopup(Popup):
         finally:
             self.dismiss()
 
-    def _do_open(self, *_):
-        selection = self.fc.selection
-        if selection:
-            self.on_select(selection[0])
-            self.dismiss()
-
-    def _on_submit(self, instance, selection, touch=None):
-        # FileChooserListView on_submit handler: selection is a list
-        if not selection:
-            return
-        import os
-
-        path = selection[0]
-        if os.path.isdir(path):
-            # navigate into directory
-            try:
-                self.fc.path = path
-            except Exception:
-                pass
-            return
-
-        # it's a file -> accept and close
-        self.on_select(path)
-        self.dismiss()
-
-    def _do_save(self, *_):
-        # Determine target path: filename input preferred, then selection
-        target = None
-        if self.filename_input and self.filename_input.text.strip():
-            import os
-
-            target = os.path.join(self.fc.path, self.filename_input.text.strip())
-        else:
-            sel = self.fc.selection
-            if sel:
-                target = sel[0]
-
-        if target:
-            self.on_select(target)
-            self.dismiss()
-
 
 class KivyEditorRoot(BoxLayout):
-    def __init__(self, editor, settings, **kwargs):
+    def __init__(self, editor, settings, markdown_renderer=None, spell_checker=None, **kwargs):
         super().__init__(orientation="vertical", **kwargs)
         self.editor = editor
         self.settings = settings
+        self.markdown_renderer = markdown_renderer
+        self.spell_checker = spell_checker
 
         
         # toolbar
         toolbar = BoxLayout(size_hint_y=None, height=40)
         toolbar.add_widget(Button(text="Open", on_release=self.open_dialog))
         toolbar.add_widget(Button(text="Save", on_release=self.save))
+        
+        if self.markdown_renderer:
+            toolbar.add_widget(Button(text="Preview", on_release=self.do_preview))
+        if self.spell_checker:
+            toolbar.add_widget(Button(text="Check", on_release=self.do_spellcheck))
+
         # Overflow menu (three vertical dots) for Settings (Android-style)
         from kivy.uix.dropdown import DropDown
         overflow_dropdown = DropDown(auto_width=False, width=150)
@@ -494,16 +502,88 @@ class KivyEditorRoot(BoxLayout):
     def quit(self, *_):
         App.get_running_app().stop()
 
+    def do_preview(self, *_):
+        if not self.markdown_renderer:
+            return
+
+        try:
+            html = self.markdown_renderer(self.text.text)
+
+            # Simple scrolling popup
+            # Use TextInput(readonly=True) to allow copying text
+            content = BoxLayout(orientation="vertical")
+            txt = TextInput(text=html, readonly=True, size_hint_y=1)
+            content.add_widget(txt)
+            
+            popup = Popup(title="Markdown Preview (HTML Source)", content=content, size_hint=(0.9, 0.9))
+            
+            cls_btn = Button(text="Close", size_hint_y=None, height=40, on_release=lambda x: popup.dismiss())
+            content.add_widget(cls_btn)
+            
+            popup.open()
+        except Exception as e:
+            msg = Label(text=f"Preview error: {e}")
+            Popup(title="Error", content=msg, size_hint=(0.6, 0.4)).open()
+
+    def do_spellcheck(self, *_):
+        if not self.spell_checker:
+            return
+
+        try:
+            # Simple spellcheck: find first 50 unique errors
+            text = self.text.text
+            import re
+            words = re.findall(r'\b\w+\b', text)
+
+            errors = []
+            seen = set()
+            count = 0
+            for w in words:
+                if w in seen:
+                    continue
+                # strip common punctuation just in case regex included them
+                clean_w = w.strip(".,;:()[]\"'`)}")
+                if not clean_w:
+                    continue
+
+                if not self.spell_checker.check_word(clean_w):
+                    sug = self.spell_checker.suggestions(clean_w)[:3]
+                    errors.append(f"{clean_w}: {', '.join(sug)}")
+                    seen.add(clean_w)
+                    count += 1
+                    if count >= 50:
+                        break
+
+            result_text = "Misspelled words:\n\n" + ("\n".join(errors) if errors else "No errors found.")
+
+            content = BoxLayout(orientation="vertical")
+            txt = TextInput(text=result_text, readonly=True)
+            content.add_widget(txt)
+            
+            popup = Popup(title="Spell Check Results", content=content, size_hint=(0.6, 0.8))
+
+            cls_btn = Button(text="Close", size_hint_y=None, height=40, on_release=lambda x: popup.dismiss())
+            content.add_widget(cls_btn)
+
+            popup.open()
+        except Exception as e:
+             msg = Label(text=f"Spellcheck error: {e}")
+             Popup(title="Error", content=msg, size_hint=(0.6, 0.4)).open()
+
 
 class KivyEditorApp(App):
-    def __init__(self, editor, settings, **kwargs):
+    def __init__(self, editor, settings, markdown_renderer=None, spell_checker=None, **kwargs):
         super().__init__(**kwargs)
         self.editor = editor
         self.settings = settings
+        self.markdown_renderer = markdown_renderer
+        self.spell_checker = spell_checker
 
     def build(self):
         Window.size = (900, 700)
-        root = KivyEditorRoot(self.editor, self.settings)
+        root = KivyEditorRoot(self.editor, self.settings,
+                              markdown_renderer=self.markdown_renderer,
+                              spell_checker=self.spell_checker)
         if self.editor.filepath:
             root.load_path(self.editor.filepath)
         return root
