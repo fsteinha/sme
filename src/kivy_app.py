@@ -2,237 +2,45 @@
 from __future__ import annotations
 
 from kivy.app import App
-from kivy.uix.boxlayout import BoxLayout
-from kivy.uix.textinput import TextInput
 from kivy.uix.button import Button
-from kivy.uix.popup import Popup
+from kivy.uix.boxlayout import BoxLayout
+from kivy.clock import Clock
+from kivy.uix.dropdown import DropDown
 from kivy.uix.filechooser import FileChooserListView
-from kivy.core.window import Window
+from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
-from kivy.uix.anchorlayout import AnchorLayout
 from typing import Optional
+from kivy.uix.popup import Popup
+from kivy.uix.scrollview import ScrollView
+from kivy.uix.spinner import Spinner
+from kivy.uix.textinput import TextInput
+from kivy.core.window import Window
+
+import subprocess
+import os
+import re
 
 
-def list_system_fonts(limit: int = 400):
-    """Return a list of system font family names (Linux `fc-list`), best-effort."""
-    try:
-        import subprocess
+class KivyEditorApp(App):
+    """Kivy App wrapper for the editor. Initializes the root widget and passes dependencies."""
+    def __init__(self, editor, settings, markdown_renderer=None, spell_checker=None, **kwargs):
+        super().__init__(**kwargs)
+        self.editor = editor
+        self.settings = settings
+        self.markdown_renderer = markdown_renderer
+        self.spell_checker = spell_checker
 
-        out = subprocess.check_output(["fc-list", ":", "family"], universal_newlines=True, stderr=subprocess.DEVNULL)
-        families = []
-        for line in out.splitlines():
-            if not line:
-                continue
-            part = line.split(":", 1)[0]
-            for fam in part.split(","):
-                fam = fam.strip()
-                if fam and fam not in families:
-                    families.append(fam)
-                    if len(families) >= limit:
-                        return families
-        return families
-    except Exception:
-        return []
-
-
-class FileChooserPopup(Popup):
-    def __init__(self, on_select, title="Open", mode="open", **kwargs):
-        super().__init__(title=title, size_hint=(0.9, 0.9), **kwargs)
-        self.on_select = on_select
-        self.mode = mode
-        layout = BoxLayout(orientation="vertical")
-        self.fc = FileChooserListView(path='.', filters=["*.md", "*.*"], size_hint=(1, 0.85))
-        # support double-click / Enter: bind on_submit to accept selection immediately
-        try:
-            self.fc.bind(on_submit=self._on_submit)
-        except Exception:
-            pass
-        layout.add_widget(self.fc)
-
-        # filename input for save mode
-        self.filename_input = None
-        if mode == "save":
-            from kivy.uix.textinput import TextInput
-
-            self.filename_input = TextInput(size_hint=(1, None), height=30, multiline=False)
-            layout.add_widget(self.filename_input)
-
-        btns = BoxLayout(size_hint_y=None, height=40)
-        btns.add_widget(Button(text="Cancel", on_release=self.dismiss))
-        if mode == "open":
-            btns.add_widget(Button(text="Open", on_release=self._do_open))
-        else:
-            btns.add_widget(Button(text="Save", on_release=self._do_save))
-        layout.add_widget(btns)
-        self.content = layout
-
-    def _do_open(self, *_):
-        selection = self.fc.selection
-        if selection:
-            self.on_select(selection[0])
-            self.dismiss()
-
-    def _on_submit(self, instance, selection, touch=None):
-        # FileChooserListView on_submit handler: selection is a list
-        if not selection:
-            return
-        import os
-
-        path = selection[0]
-        if os.path.isdir(path):
-            # navigate into directory
-            try:
-                self.fc.path = path
-            except Exception:
-                pass
-            return
-
-        # it's a file -> accept and close
-        self.on_select(path)
-        self.dismiss()
-
-    def _do_save(self, *_):
-        # Determine target path: filename input preferred, then selection
-        target = None
-        if self.filename_input and self.filename_input.text.strip():
-            import os
-
-            target = os.path.join(self.fc.path, self.filename_input.text.strip())
-        else:
-            sel = self.fc.selection
-            if sel:
-                target = sel[0]
-
-        if target:
-            self.on_select(target)
-            self.dismiss()
-
-
-class FontChooserPopup(Popup):
-    """Popup that lists system fonts (uses `fc-list` on Linux) and returns a choice."""
-    def __init__(self, on_select, title="Choose font", **kwargs):
-        super().__init__(title=title, size_hint=(0.7, 0.7), **kwargs)
-        self.on_select = on_select
-        layout = BoxLayout(orientation="vertical", spacing=6, padding=6)
-
-        from kivy.uix.scrollview import ScrollView
-        from kivy.uix.gridlayout import GridLayout
-        from kivy.uix.button import Button
-
-        fonts = self._list_system_fonts()
-
-        grid = GridLayout(cols=1, spacing=4, size_hint_y=None)
-        grid.bind(minimum_height=grid.setter('height'))
-
-        def _choose(name):
-            try:
-                self.on_select(name)
-            finally:
-                self.dismiss()
-
-        if not fonts:
-            grid.add_widget(Label(text="No system fonts found"))
-        else:
-            for f in fonts:
-                btn = Button(text=f, size_hint_y=None, height=30)
-                btn.bind(on_release=lambda inst, name=f: _choose(name))
-                grid.add_widget(btn)
-
-        sv = ScrollView()
-        sv.add_widget(grid)
-        layout.add_widget(sv)
-
-        btns = BoxLayout(size_hint_y=None, height=40, spacing=6)
-        btns.add_widget(Button(text="Cancel", on_release=self.dismiss))
-        layout.add_widget(btns)
-        self.content = layout
-
-    def _list_system_fonts(self, limit: int = 400):
-        try:
-            import subprocess
-
-            out = subprocess.check_output(["fc-list", ":", "family"], universal_newlines=True, stderr=subprocess.DEVNULL)
-            families = []
-            for line in out.splitlines():
-                if not line:
-                    continue
-                # format: Family1,Family2:style=...
-                part = line.split(":", 1)[0]
-                for fam in part.split(","):
-                    fam = fam.strip()
-                    if fam and fam not in families:
-                        families.append(fam)
-                        if len(families) >= limit:
-                            return families
-            return families
-        except Exception:
-            return []
-
-
-class SettingsPopup(Popup):
-    """Popup to edit simple settings: font name and spellcheck language."""
-    def __init__(self, current: dict, on_apply, **kwargs):
-        super().__init__(title="Settings", size_hint=(0.6, 0.5), **kwargs)
-        self.on_apply = on_apply
-        layout = BoxLayout(orientation="vertical", padding=6, spacing=6)
-
-        # Font name input
-        from kivy.uix.label import Label
-        from kivy.uix.textinput import TextInput
-        from kivy.uix.spinner import Spinner
-
-        layout.add_widget(Label(text="Font name (optional):", size_hint_y=None, height=20))
-        # spinner (combo) with available system fonts only
-        fonts = list_system_fonts(limit=300)
-        if not fonts:
-            fonts = [""]
-        from kivy.uix.spinner import Spinner as _Spinner
-        spinner = _Spinner(text=current.get("font_name", "") or fonts[0], values=fonts, size_hint_x=None, width=300)
-        choose_row = BoxLayout(size_hint_y=None, height=34, spacing=6)
-        choose_row.add_widget(spinner)
-        layout.add_widget(choose_row)
-        self.font_spinner = spinner
-
-        # Font size input
-        layout.add_widget(Label(text="Font size (pt):", size_hint_y=None, height=20))
-        fs_default = str(current.get("font_size", 14)) if current.get("font_size", None) is not None else "14"
-        self.fontsize_input = TextInput(text=fs_default, size_hint_y=None, height=30, multiline=False, input_filter='float')
-        layout.add_widget(self.fontsize_input)
-
-        # Spell language selector
-        layout.add_widget(Label(text="Spellcheck language:", size_hint_y=None, height=20))
-        langs = ["de_DE", "en_US", "fr_FR", "es_ES"]
-        default_lang = current.get("spell_lang", "de_DE")
-        if default_lang not in langs:
-            langs.append(default_lang)
-        self.lang_spinner = Spinner(text=default_lang, values=langs, size_hint_y=None, height=30)
-        layout.add_widget(self.lang_spinner)
-
-        # buttons
-        btns = BoxLayout(size_hint_y=None, height=40, spacing=6)
-        btns.add_widget(Button(text="Cancel", on_release=self.dismiss))
-        btns.add_widget(Button(text="Apply", on_release=self._apply))
-        layout.add_widget(btns)
-        self.content = layout
-
-    def _apply(self, *_):
-        # collect values and coerce font size to a number when provided
-        data = {"font_name": getattr(self, 'font_spinner', None).text.strip() or None, "spell_lang": self.lang_spinner.text}
-        try:
-            fs_text = self.fontsize_input.text.strip()
-            if fs_text == "":
-                data["font_size"] = None
-            else:
-                data["font_size"] = float(fs_text)
-        except Exception:
-            data["font_size"] = None
-        try:
-            self.on_apply(data)
-        finally:
-            self.dismiss()
-
+    def build(self):
+        Window.size = (900, 700)
+        root = KivyEditorRoot(self.editor, self.settings,
+                              markdown_renderer=self.markdown_renderer,
+                              spell_checker=self.spell_checker)
+        if self.editor.filepath:
+            root.load_path(self.editor.filepath)
+        return root
 
 class KivyEditorRoot(BoxLayout):
+    """Main UI widget containing toolbar, text area, and status bar. Handles user interactions."""
     def __init__(self, editor, settings, markdown_renderer=None, spell_checker=None, **kwargs):
         super().__init__(orientation="vertical", **kwargs)
         self.editor = editor
@@ -252,7 +60,6 @@ class KivyEditorRoot(BoxLayout):
             toolbar.add_widget(Button(text="Check", on_release=self.do_spellcheck))
 
         # Overflow menu (three vertical dots) for Settings (Android-style)
-        from kivy.uix.dropdown import DropDown
         overflow_dropdown = DropDown(auto_width=False, width=150)
         # settings item inside dropdown
         sd = Button(text="Settings", size_hint_y=None, height=40, width=120)
@@ -280,7 +87,6 @@ class KivyEditorRoot(BoxLayout):
         self.add_widget(self.text)
 
         # status bar at bottom: message (left) + filename (right)
-        from kivy.clock import Clock
 
         self._status_clear_ev = None
         bottom_bar = BoxLayout(size_hint_y=None, height=24)
@@ -292,7 +98,6 @@ class KivyEditorRoot(BoxLayout):
 
     def set_status(self, msg: str, timeout: float = 3.0) -> None:
         """Set status message; optionally clear after `timeout` seconds."""
-        from kivy.clock import Clock
 
         self.status.text = msg
         if self._status_clear_ev:
@@ -309,7 +114,6 @@ class KivyEditorRoot(BoxLayout):
 
     def set_filename(self, path: Optional[str]) -> None:
         """Update the filename shown in the status bar. Shows 'New' for untitled docs."""
-        import os
 
         try:
             if not path:
@@ -325,8 +129,6 @@ class KivyEditorRoot(BoxLayout):
 
     def load_path(self, path: str):
         # Normalize path (handle file:// URIs and ~)
-        import os
-        from kivy.clock import Clock
 
         try:
             if path.startswith("file://"):
@@ -363,9 +165,6 @@ class KivyEditorRoot(BoxLayout):
 
             Clock.schedule_once(_set_text, 0)
         except Exception as e:
-            from kivy.uix.popup import Popup
-            from kivy.uix.label import Label
-
             Popup(title="Load failed", content=Label(text=str(e)), size_hint=(0.6, 0.4)).open()
 
     def open_dialog(self, *_):
@@ -442,8 +241,6 @@ class KivyEditorRoot(BoxLayout):
 
     def save(self, *_):
         # If the current file is a temporary untitled file, open Save As dialog
-        import os
-
         path = getattr(self.editor, "filepath", None)
         is_temp = False
         if path:
@@ -532,7 +329,6 @@ class KivyEditorRoot(BoxLayout):
         try:
             # Simple spellcheck: find first 50 unique errors
             text = self.text.text
-            import re
             words = re.findall(r'\b\w+\b', text)
 
             errors = []
@@ -570,20 +366,206 @@ class KivyEditorRoot(BoxLayout):
              msg = Label(text=f"Spellcheck error: {e}")
              Popup(title="Error", content=msg, size_hint=(0.6, 0.4)).open()
 
+class FileChooserPopup(Popup):
+    """Popup that wraps a FileChooserListView for opening or saving files."""
+    def __init__(self, on_select, title="Open", mode="open", **kwargs):
+        super().__init__(title=title, size_hint=(0.9, 0.9), **kwargs)
+        self.on_select = on_select
+        self.mode = mode
+        layout = BoxLayout(orientation="vertical")
+        self.fc = FileChooserListView(path='.', filters=["*.md", "*.*"], size_hint=(1, 0.85))
+        # support double-click / Enter: bind on_submit to accept selection immediately
+        try:
+            self.fc.bind(on_submit=self._on_submit)
+        except Exception:
+            pass
+        layout.add_widget(self.fc)
 
-class KivyEditorApp(App):
-    def __init__(self, editor, settings, markdown_renderer=None, spell_checker=None, **kwargs):
-        super().__init__(**kwargs)
-        self.editor = editor
-        self.settings = settings
-        self.markdown_renderer = markdown_renderer
-        self.spell_checker = spell_checker
+        # filename input for save mode
+        self.filename_input = None
+        if mode == "save":
+            self.filename_input = TextInput(size_hint=(1, None), height=30, multiline=False)
+            layout.add_widget(self.filename_input)
 
-    def build(self):
-        Window.size = (900, 700)
-        root = KivyEditorRoot(self.editor, self.settings,
-                              markdown_renderer=self.markdown_renderer,
-                              spell_checker=self.spell_checker)
-        if self.editor.filepath:
-            root.load_path(self.editor.filepath)
-        return root
+        btns = BoxLayout(size_hint_y=None, height=40)
+        btns.add_widget(Button(text="Cancel", on_release=self.dismiss))
+        if mode == "open":
+            btns.add_widget(Button(text="Open", on_release=self._do_open))
+        else:
+            btns.add_widget(Button(text="Save", on_release=self._do_save))
+        layout.add_widget(btns)
+        self.content = layout
+
+    def _do_open(self, *_):
+        selection = self.fc.selection
+        if selection:
+            self.on_select(selection[0])
+            self.dismiss()
+
+    def _on_submit(self, instance, selection, touch=None):
+        # FileChooserListView on_submit handler: selection is a list
+        if not selection:
+            return
+
+        path = selection[0]
+        if os.path.isdir(path):
+            # navigate into directory
+            try:
+                self.fc.path = path
+            except Exception:
+                pass
+            return
+
+        # it's a file -> accept and close
+        self.on_select(path)
+        self.dismiss()
+
+    def _do_save(self, *_):
+        # Determine target path: filename input preferred, then selection
+        target = None
+        if self.filename_input and self.filename_input.text.strip():
+            import os
+
+            target = os.path.join(self.fc.path, self.filename_input.text.strip())
+        else:
+            sel = self.fc.selection
+            if sel:
+                target = sel[0]
+
+        if target:
+            self.on_select(target)
+            self.dismiss()
+
+
+class FontChooserPopup(Popup):
+    """Popup that lists system fonts (uses `fc-list` on Linux) and returns a choice."""
+    def __init__(self, on_select, title="Choose font", **kwargs):
+        super().__init__(title=title, size_hint=(0.7, 0.7), **kwargs)
+        self.on_select = on_select
+        layout = BoxLayout(orientation="vertical", spacing=6, padding=6)
+        fonts = self._list_system_fonts()
+
+        grid = GridLayout(cols=1, spacing=4, size_hint_y=None)
+        grid.bind(minimum_height=grid.setter('height'))
+
+        def _choose(name):
+            try:
+                self.on_select(name)
+            finally:
+                self.dismiss()
+
+        if not fonts:
+            grid.add_widget(Label(text="No system fonts found"))
+        else:
+            for f in fonts:
+                btn = Button(text=f, size_hint_y=None, height=30)
+                btn.bind(on_release=lambda inst, name=f: _choose(name))
+                grid.add_widget(btn)
+
+        sv = ScrollView()
+        sv.add_widget(grid)
+        layout.add_widget(sv)
+
+        btns = BoxLayout(size_hint_y=None, height=40, spacing=6)
+        btns.add_widget(Button(text="Cancel", on_release=self.dismiss))
+        layout.add_widget(btns)
+        self.content = layout
+
+    def _list_system_fonts(self, limit: int = 400):
+        try:
+            out = subprocess.check_output(["fc-list", ":", "family"], universal_newlines=True, stderr=subprocess.DEVNULL)
+            families = []
+            for line in out.splitlines():
+                if not line:
+                    continue
+                # format: Family1,Family2:style=...
+                part = line.split(":", 1)[0]
+                for fam in part.split(","):
+                    fam = fam.strip()
+                    if fam and fam not in families:
+                        families.append(fam)
+                        if len(families) >= limit:
+                            return families
+            return families
+        except Exception:
+            return []
+
+
+class SettingsPopup(Popup):
+    """Popup to edit simple settings: font name and spellcheck language."""
+    def __init__(self, current: dict, on_apply, **kwargs):
+        super().__init__(title="Settings", size_hint=(0.6, 0.5), **kwargs)
+        self.on_apply = on_apply
+        layout = BoxLayout(orientation="vertical", padding=6, spacing=6)
+
+        # Font name input
+        layout.add_widget(Label(text="Font name (optional):", size_hint_y=None, height=20))
+        # spinner (combo) with available system fonts only
+        fonts = list_system_fonts(limit=300)
+        if not fonts:
+            fonts = [""]
+        spinner = Spinner(text=current.get("font_name", "") or fonts[0], values=fonts, size_hint_x=None, width=300)
+        choose_row = BoxLayout(size_hint_y=None, height=34, spacing=6)
+        choose_row.add_widget(spinner)
+        layout.add_widget(choose_row)
+        self.font_spinner = spinner
+
+        # Font size input
+        layout.add_widget(Label(text="Font size (pt):", size_hint_y=None, height=20))
+        fs_default = str(current.get("font_size", 14)) if current.get("font_size", None) is not None else "14"
+        self.fontsize_input = TextInput(text=fs_default, size_hint_y=None, height=30, multiline=False, input_filter='float')
+        layout.add_widget(self.fontsize_input)
+
+        # Spell language selector
+        layout.add_widget(Label(text="Spellcheck language:", size_hint_y=None, height=20))
+        langs = ["de_DE", "en_US", "fr_FR", "es_ES"]
+        default_lang = current.get("spell_lang", "de_DE")
+        if default_lang not in langs:
+            langs.append(default_lang)
+        self.lang_spinner = Spinner(text=default_lang, values=langs, size_hint_y=None, height=30)
+        layout.add_widget(self.lang_spinner)
+
+        # buttons
+        btns = BoxLayout(size_hint_y=None, height=40, spacing=6)
+        btns.add_widget(Button(text="Cancel", on_release=self.dismiss))
+        btns.add_widget(Button(text="Apply", on_release=self._apply))
+        layout.add_widget(btns)
+        self.content = layout
+
+    def _apply(self, *_):
+        # collect values and coerce font size to a number when provided
+        data = {"font_name": getattr(self, 'font_spinner', None).text.strip() or None, "spell_lang": self.lang_spinner.text}
+        try:
+            fs_text = self.fontsize_input.text.strip()
+            if fs_text == "":
+                data["font_size"] = None
+            else:
+                data["font_size"] = float(fs_text)
+        except Exception:
+            data["font_size"] = None
+        try:
+            self.on_apply(data)
+        finally:
+            self.dismiss()
+
+
+def list_system_fonts(limit: int = 400):
+    """Return a list of system font family names (Linux `fc-list`), best-effort."""
+    try:
+        import subprocess
+
+        out = subprocess.check_output(["fc-list", ":", "family"], universal_newlines=True, stderr=subprocess.DEVNULL)
+        families = []
+        for line in out.splitlines():
+            if not line:
+                continue
+            part = line.split(":", 1)[0]
+            for fam in part.split(","):
+                fam = fam.strip()
+                if fam and fam not in families:
+                    families.append(fam)
+                    if len(families) >= limit:
+                        return families
+        return families
+    except Exception:
+        return []
